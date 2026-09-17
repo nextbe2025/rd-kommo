@@ -20,6 +20,7 @@ const aliases: Record<string, string[]> = {
 const customAliases: Record<string, string[]> = {
   "de qual estado voce e": ["De qual Estado você é?", "De qual Estado você fala?", "Estado"],
   "de qual estado voce fala": ["De qual Estado você fala?", "De qual Estado você é?", "Estado"],
+  "o que voce busca com a nossa parceria": ["O que você busca com a nossa parceria?"],
 };
 
 export type SemanticLeadData = {

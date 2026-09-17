@@ -93,4 +93,26 @@ describe("mapeamento dos campos da oportunidade", () => {
       { field_id: 3, values: [{ value: "PR" }] },
     ]);
   });
+
+  it("mapeia a resposta sobre o objetivo da parceria", () => {
+    const result = buildLeadCustomFields([
+      {
+        id: 987,
+        name: "O que você busca com a nossa parceria?",
+        type: "textarea",
+      },
+    ], {
+      product: "Parceria/Revenda",
+      source: "Landing Page",
+      event: "parceiros-revenda",
+      custom: {
+        cf_o_que_voce_busca_com_a_nossa_parceria: "Revender a solução para meus clientes",
+      },
+    });
+
+    expect(result.fields).toContainEqual({
+      field_id: 987,
+      values: [{ value: "Revender a solução para meus clientes" }],
+    });
+  });
 });
