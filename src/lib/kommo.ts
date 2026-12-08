@@ -1,4 +1,4 @@
-import { normalizeText, phoneDigits } from "@/lib/normalize";
+import { brazilPhoneVariants, normalizeText, phoneDigits } from "@/lib/normalize";
 import type { KommoCompany, KommoContact, KommoCustomField, KommoFieldValue, KommoLead } from "@/lib/kommo-types";
 
 type Collection<T> = { _embedded?: Record<string, T[]> };
@@ -72,10 +72,12 @@ export class KommoClient {
   }
 
   async findContact(phone?: string, email?: string): Promise<KommoContact | undefined> {
-    for (const query of [phone, email].filter(Boolean) as string[]) {
+    const phones = phone ? brazilPhoneVariants(phone) : [];
+    if (phone && !phones.length) phones.push(phone);
+    for (const query of [...phones, email].filter(Boolean) as string[]) {
       const data = await this.request<Collection<KommoContact>>(`/contacts?with=leads&limit=50&query=${encodeURIComponent(query)}`, {}, 0, "localizar contato");
       const contacts = data?._embedded?.contacts ?? [];
-      const exact = contacts.find((contact) => contactMatches(contact, phone, email));
+      const exact = contacts.find((contact) => contactMatches(contact, phones, email));
       if (exact) return exact;
     }
     return undefined;
@@ -108,12 +110,13 @@ export class KommoClient {
     phone?: string,
     email?: string,
     extraCustomFields: KommoFieldValue[] = [],
+    existing?: KommoContact,
   ): Promise<void> {
     await this.request(`/contacts/${id}`, {
       method: "PATCH",
       body: JSON.stringify({
         ...contactNameFields(name),
-        custom_fields_values: [...contactFieldValues(phone, email), ...extraCustomFields],
+        custom_fields_values: [...contactFieldValues(phone, email, existing), ...extraCustomFields],
       }),
     }, 0, "atualizar contato");
   }
@@ -256,17 +259,49 @@ export function safeKommoErrorDetail(detail: unknown): unknown {
   return filter(detail);
 }
 
-function contactFieldValues(phone?: string, email?: string): KommoFieldValue[] {
+// Monta telefones e e-mails do contato. A Kommo substitui a lista inteira do campo no PATCH,
+// então mantemos o que o contato já tem (ex.: número que veio do WhatsApp) e acrescentamos
+// o celular da conversão nas duas formas, com e sem o 9º dígito.
+export function contactFieldValues(phone?: string, email?: string, existing?: KommoContact): KommoFieldValue[] {
   const values: KommoFieldValue[] = [];
-  if (phone) values.push({ field_code: "PHONE", values: [{ value: phone, enum_code: "MOB" }] });
-  if (email) values.push({ field_code: "EMAIL", values: [{ value: email, enum_code: "WORK" }] });
+  const current = (code: string) => (existing?.custom_fields_values ?? [])
+    .filter((field) => field.field_code === code)
+    .flatMap((field) => field.values ?? []);
+
+  if (phone) {
+    const phones = [...current("PHONE")];
+    const known = new Set(phones.map((item) => phoneDigits(item.value)));
+    const variants = brazilPhoneVariants(phone);
+    for (const variant of variants.length ? variants : [phone]) {
+      if (known.has(phoneDigits(variant))) continue;
+      known.add(phoneDigits(variant));
+      phones.push({ value: variant, enum_code: "MOB" });
+    }
+    values.push({ field_code: "PHONE", values: phones.map(cleanMultiValue) });
+  }
+
+  if (email) {
+    const emails = [...current("EMAIL")];
+    if (!emails.some((item) => String(item.value).trim().toLowerCase() === email.toLowerCase())) {
+      emails.push({ value: email, enum_code: "WORK" });
+    }
+    values.push({ field_code: "EMAIL", values: emails.map(cleanMultiValue) });
+  }
   return values;
 }
 
-function contactMatches(contact: KommoContact, phone?: string, email?: string): boolean {
+function cleanMultiValue(item: { value?: unknown; enum_code?: string; enum_id?: number }) {
+  return {
+    value: item.value,
+    ...(item.enum_code ? { enum_code: item.enum_code } : item.enum_id ? { enum_id: item.enum_id } : {}),
+  };
+}
+
+export function contactMatches(contact: KommoContact, phones: string[], email?: string): boolean {
+  const wanted = new Set(phones.map(phoneDigits));
   for (const field of contact.custom_fields_values ?? []) {
     for (const item of field.values ?? []) {
-      if (field.field_code === "PHONE" && phone && phoneDigits(item.value) === phoneDigits(phone)) return true;
+      if (field.field_code === "PHONE" && wanted.has(phoneDigits(item.value))) return true;
       if (field.field_code === "EMAIL" && email && String(item.value).trim().toLowerCase() === email.toLowerCase()) return true;
     }
   }

@@ -24,3 +24,21 @@ export function normalizeBrazilPhone(value: unknown): string | undefined {
 export function phoneDigits(value: unknown): string {
   return String(value ?? "").replace(/\D/g, "");
 }
+
+// O WhatsApp identifica muitos celulares brasileiros sem o 9º dígito (ex.: +55 99 9144-6547
+// em vez de +55 99 99144-6547). Gravamos e procuramos as duas formas para o Controle de
+// duplicatas da Kommo reconhecer o contato quando a conversa chega pelo WhatsApp.
+export function brazilPhoneVariants(value: unknown): string[] {
+  const phone = normalizeBrazilPhone(value);
+  if (!phone) return [];
+  const digits = phone.slice(1);
+  const ddd = digits.slice(2, 4);
+  const local = digits.slice(4);
+  if (local.length === 9 && local.startsWith("9") && /^[6-9]/.test(local.slice(1))) {
+    return [phone, `+55${ddd}${local.slice(1)}`];
+  }
+  if (local.length === 8 && /^[6-9]/.test(local)) {
+    return [phone, `+55${ddd}9${local}`];
+  }
+  return [phone];
+}

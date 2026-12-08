@@ -61,6 +61,7 @@ export async function syncConversion(conversion: ParsedRdConversion) {
       conversion.phone,
       conversion.email,
       contactMapped.fields,
+      contact,
     );
   }
   else contact = await kommo.createContact(
